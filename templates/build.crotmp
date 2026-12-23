@@ -192,4 +192,26 @@
     const form = document.querySelector('form');
     form.addEventListener('submit', handleSubmit);
 
+
+
+  // sort all select options in build form
+  // alphabetically
+
+
+  document.addEventListener("DOMContentLoaded", () => {
+    // Replace '#myForm' with your form's ID, or use 'form select' for all forms on the page
+    const selects = document.querySelectorAll("#form01 select");
+
+    selects.forEach(select => {
+      const options = Array.from(select.options);
+
+      // Sort alphabetically
+      options.sort((a, b) => a.text.localeCompare(b.text));
+
+      // Re-append sorted options
+      select.append(...options);
+    });
+  });
+
+
 </script>
