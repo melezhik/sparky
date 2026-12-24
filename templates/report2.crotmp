@@ -184,6 +184,10 @@ rd.innerHTML = text_rd;
 
 info.innerHTML = '<small>report loading ...</small>';
 
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+  
 function connect() {
   var ws = new WebSocket(`${proto}://${ip}/livereport/<.project>/<.build_id>/<.job_id>`);
   ws.onopen = function() {
@@ -198,18 +202,24 @@ function connect() {
     //log.innerHTML += '<tr><td>' + html + '</td></tr>' + "\n";
     //log.innerHTML += "\n";
     log.innerHTML += html + "\n";
+    if ( e.data === "--- REPORT DONE ---" ) {
+      info.innerHTML = '<small>report loaded</small>';
+    }
   };
 
   ws.onclose = function(e) {
-    console.log('ws - socket is closed', e.reason);
     info.innerHTML = '<small>report loaded</small>';
     //setTimeout(function() {
     //  connect();
     //}, 1000);
+    console.log('ws - socket is closed: ', e.reason);
+    //sleep(10000).then(() => {
+    // connect();
+    //});
   };
 
   ws.onerror = function(err) {
-    console.error('ws - socket encountered error: ', err.message, 'Closing socket');
+    console.error('ws - socket encountered error: ', err.message);
     ws.close();
   };
 }
