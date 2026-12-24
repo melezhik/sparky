@@ -3,7 +3,10 @@ Revision history for Sparky
 {{$NEXT}}
 
   - UI improvements
-
+  - grep by raku not rakudo
+    to allow sparman work 
+    with rakupp
+    
 0.2.32 2026-06-23T14:50:00Z
 
   - Bump sparrow/sparrowdo

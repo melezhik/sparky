@@ -74,7 +74,7 @@ sub MAIN(
       if $action eq "start" {
         my $cmd = q[
           set -e
-          pid=$(ps uax|grep bin/sparkyd|grep rakudo|grep -v grep | awk '{ print $2 }')
+          pid=$(ps uax|grep bin/sparkyd|grep raku|grep -v grep | awk '{ print $2 }')
           if test -z $pid; then
             mkdir -p ~/.sparky/] ~
             qq[\n$vars\n] ~
@@ -89,7 +89,7 @@ sub MAIN(
       } elsif $action eq "stop" {
         my $cmd = q[
           set -e
-          pid=$(ps uax|grep bin/sparkyd|grep rakudo|grep -v grep | awk '{ print $2 }')
+          pid=$(ps uax|grep bin/sparkyd|grep raku|grep -v grep | awk '{ print $2 }')
           if test -z $pid; then
             echo "already stopped"
           else
@@ -103,7 +103,7 @@ sub MAIN(
       } elsif $action eq "status" {
         my $cmd = q[
           set -e
-          pid=$(ps uax|grep bin/sparkyd|grep rakudo|grep -v grep | awk '{ print $2 }')
+          pid=$(ps uax|grep bin/sparkyd|grep raku|grep -v grep | awk '{ print $2 }')
           if test -z $pid; then
             echo "stop [OK]"
           else
