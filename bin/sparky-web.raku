@@ -39,6 +39,12 @@ sub create-cro-app ($pool) {
                 my $i = 0;
                 my $j = 0;
 
+                # Send accumulated lines to the browser over WebSocket when any of these apply:
+                # - during the first 10 seconds (flush every second)
+                # - buffer reaches 100 or more lines (flush immediately)
+                # - after the first 10 seconds (flush every 10 seconds)
+                # Cap each flush to at most 100 WebSocket messages per tick
+
                 whenever Supply.interval(1) {
                     my $report-file = "$reports-dir/$project/build-$build_id.txt".IO;
                     my @data = $report-file ~~ :f ?? $report-file.lines !! ();
@@ -1388,7 +1394,7 @@ if get-database-engine() ne "sqlite" {
         user      => %conf<database><user>,
         password  => %conf<database><pass>;
 
-    my $pool = DBIish::Pool.new(
+      $pool = DBIish::Pool.new(
       driver => get-database-engine(), 
       max-connections => 50, 
       max-idle-duration => Duration.new(60),
