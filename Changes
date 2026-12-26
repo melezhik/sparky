@@ -6,7 +6,9 @@ Revision history for Sparky
   - grep by raku not rakudo
     to allow sparman work 
     with rakupp
-    
+  - Remove jobs from queue
+    via UI
+  
 0.2.32 2026-06-23T14:50:00Z
 
   - Bump sparrow/sparrowdo
