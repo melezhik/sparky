@@ -21,7 +21,7 @@
       <table class="table is-fullwidth">
         <tr>
           <td>Project</td>
-          <td>ID</td>
+          <td>JobID</td>
           <td>Action</td>
         </tr>
         <@builds: $i>
@@ -34,7 +34,7 @@
           </td>
           <td>
             <form action="/queue/<$i.project>/<$i.file>/close" method="post">
-              <button type="submit">close</button>
+              <button class="button" type="submit">Remove</button>
             </form>
           </td>
         </tr>   
