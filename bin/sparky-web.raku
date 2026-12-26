@@ -29,105 +29,81 @@ sub create-cro-app ($pool) {
   get -> 'livereport', $project, $build_id, $key {
     web-socket -> $incoming {
         supply {
-            my $last_e = 0;
+            my $started = False;
             whenever $incoming -> $message {
-                my $done = False;
+                next if $started;
+                $started = True;
+
+                my $last_e = 0;
                 my @chunk;
                 my $i = 0;
                 my $j = 0;
-                while True  {
-                  my @data = "$reports-dir/$project/build-$build_id.txt".IO.lines;
-                  for @data[$last_e .. *] -> $l {
-                    my $msg = "{$l}";
-                    if sparky-api-token() {
-                      $msg.=subst(sparky-api-token(),"*******",:g);
+
+                whenever Supply.interval(1) {
+                    my $report-file = "$reports-dir/$project/build-$build_id.txt".IO;
+                    my @data = $report-file ~~ :f ?? $report-file.lines !! ();
+                    for @data[$last_e .. *] -> $l {
+                        my $msg = "{$l}";
+                        if sparky-api-token() {
+                            $msg.=subst(sparky-api-token(), "*******", :g);
+                        }
+                        @chunk.push($msg);
                     }
-                    @chunk.push($msg);
-                    #emit($msg);
-                  }
-                  $i++; $j++; sleep(1);
-                  # we send data back to browser via web socket if
-                  # at least one of the following conditions is true:
-                  # - during first 10 seconds (every second )
-                  # - size of accumulated data chunk is more then 100 lines
-                  # - (after first 100 seconds ) every 10 seconds
-                  # in all cases we emit no more then 100 messages at once
-                  if @chunk.elems > 0 and (@chunk.elems >= 100 or $i <= 10 or $j >= 10) {
-                    my $k = 1;
-                    while (@chunk.elems and $k <= 100) {
-                      my $d = shift @chunk;
-                      emit($d);
-                      $k++;
+                    $last_e = @data.elems;
+                    $i++; $j++;
+
+                    if @chunk.elems > 0 and (@chunk.elems >= 100 or $i <= 10 or $j >= 10) {
+                        my $k = 1;
+                        while (@chunk.elems and $k <= 100) {
+                            emit(shift @chunk);
+                            $k++;
+                        }
+                        $j = 0;
+                        say("ws: send data to client: {$k-1} lines");
                     }
-                    $j = 0;
-                    say("ws: send data to client: {$k-1} lines");
-                  }
-                  $last_e = @data.elems;
-                  #if trigger-exists($root,$project,$key) {
-                    #$done = True;
-                  #  say "ws: job in queue";
-                    #last(); 
-                  #} elsif job-state-exists($root,$project,$key) && 
-                  #  ( 
-                  #    job-state($root,$project,$key) == -1 or 
-                  #    job-state($root,$project,$key) == 1 
-                  #  ) { 
-                  # get state from file cache if cache exists
-                  #  say "ws: done - job has finished (cache state): {job-state($root,$project,$key)}";
-                  #  $done = True;
-                  #  last();
-                    #content 'text/plain', "{job-state($root,$project,$key)}"
-                  #} else {
-      
+
                     my $dbh = $pool ?? $pool.get-connection() !! get-dbh();
-  
                     my $sth = $dbh.prepare("SELECT state, description, dt FROM builds where project = '{$project}' and job_id = '{$key}'");
-
                     $sth.execute();
-
                     my @r = $sth.allrows(:array-of-hash);
-
                     my $state = @r[0]<state>;
-
                     $sth.finish;
-
                     $dbh.dispose;
 
-                  if $state.defined {
-                    if $state == -1 or $state == -11 or $state == 1 {
-                      say "ws: done - job has finsihed - state: [$state]";
-                      $done = True;
-                      last();
+                    my $finished = !$state.defined || ($state == -1 || $state == -11 || $state == 1);
+
+                    if $finished {
+                        if $state.defined {
+                            say "ws: done - job has finished - state: [$state]";
+                        } else {
+                            say "ws: done - job not found";
+                        }
+
+                        my @tail-data = $report-file ~~ :f ?? $report-file.lines !! ();
+                        for @tail-data[$last_e .. *] -> $l {
+                            my $msg = "{$l}";
+                            if sparky-api-token() {
+                                $msg.=subst(sparky-api-token(), "*******", :g);
+                            }
+                            @chunk.push($msg);
+                        }
+
+                        if @chunk.elems > 0 {
+                            emit(@chunk.join("\n"));
+                            @chunk = ();
+                        }
+
+                        emit "---";
+                        done;
                     }
-                  } else {
-                    say "ws: done - job not found";
-                    $done = True;
-                    last();
-                  }
-                }
-
-                my @data = "$reports-dir/$project/build-$build_id.txt".IO.lines;
-                for @data[$last_e .. *] -> $l {
-                  my $msg = "{$l}";
-                  if sparky-api-token() {
-                    $msg.=subst(sparky-api-token(),"*******",:g);
-                  }
-                  @chunk.push($msg);
-                }
-
-                if @chunk.elems > 0 {
-                  emit(@chunk.join("\n"));
-                  @chunk = ();
-                }
-
-                if $done {
-                  emit "---";
-                  done 
                 }
             }
         }
     }
   }
+
+
+  # ---
 
   post -> 'build', 'project', $project, :$user is cookie, :$token is cookie {
     
@@ -480,38 +456,45 @@ sub create-cro-app ($pool) {
   get -> 'livebuilds' {
     web-socket -> $incoming {
       supply {
+        my $started = False;
         whenever $incoming -> $message {
-          my $dbh = $pool ?? $pool.get-connection() !! get-dbh();
-          my $done = False;
-          my %stat; my $changed = False; my $msg;
-          while True  {
-            my $sth = $dbh.prepare(q:to/STATEMENT/);
-                SELECT * FROM builds order by id desc limit 10
-            STATEMENT
-            $sth.execute();
-            my @rows = $sth.allrows(:array-of-hash);
-            $sth.finish;
-            my @builds;
-            for @rows -> $b {
-              my %b = $b;
-              %b<data> = [];
-              %b<dt_ago> = time-ago(%b<dt>);
-              my @data = "$reports-dir/{$b<project>}/build-{$b<id>}.txt".IO.lines.tail(3);
-              for @data -> $l {
-                my $msg = "{$l}";
-                if sparky-api-token() {
-                  $msg.=subst(sparky-api-token(),"*******",:g);
-                }
-                %b<data>.push($msg);
+          next if $started;
+          $started = True;
+
+          my $emit-builds = {
+              my $dbh = $pool ?? $pool.get-connection() !! get-dbh();
+              my $sth = $dbh.prepare(q:to/STATEMENT/);
+                  SELECT * FROM builds order by id desc limit 10
+              STATEMENT
+              $sth.execute();
+              my @rows = $sth.allrows(:array-of-hash);
+              $sth.finish;
+              $dbh.dispose;
+
+              my @builds;
+              for @rows -> $b {
+                  my %b = $b;
+                  %b<data> = [];
+                  %b<dt_ago> = time-ago(%b<dt>);
+                  my $rf = "$reports-dir/{$b<project>}/build-{$b<id>}.txt".IO;
+                  my @data = $rf ~~ :f ?? $rf.lines.tail(3) !! ();
+                  for @data -> $l {
+                      my $line = "{$l}";
+                      if sparky-api-token() {
+                          $line.=subst(sparky-api-token(), "*******", :g);
+                      }
+                      %b<data>.push($line);
+                  }
+                  push @builds, %b;
               }
-              push @builds, %b;
-              $msg = to-json(@builds);
-            }
-            say "livebuilds, emit: {@builds.elems} items";
-            emit($msg);
-            sleep(10);
+              say "livebuilds, emit: {@builds.elems} items";
+              emit(to-json(@builds));
+          };
+
+          $emit-builds();
+          whenever Supply.interval(10) {
+              $emit-builds();
           }
-          $dbh.dispose; 
         }
       }
     }
@@ -639,18 +622,22 @@ sub create-cro-app ($pool) {
 
     web-socket -> $incoming {
       supply {
+        my $started = False;
         whenever $incoming -> $message {
-          my $done = False;
-          while True {
+          next if $started;
+          $started = True;
+
+          my $emit-queue = {
             my @q = find-triggers($root);
             my $st = qx[uptime].chomp.subst(/.* "load"/,"load");
             my $core = qx[nproc --all].chomp;
             emit "$st | $core cpu cores | {@q.elems} builds in queue";
-            sleep(10);
+          };
+
+          $emit-queue();
+          whenever Supply.interval(10) {
+            $emit-queue();
           }
-          if $done {
-            done
-          }     
         }
       }
     }
@@ -850,39 +837,35 @@ sub create-cro-app ($pool) {
     }
   }
   
+
   get -> 'livestatus', $project, $key {
 
-    my $done = False;
     web-socket -> $incoming {
       supply {
+        my $started = False;
         whenever $incoming -> $message {
-          $done = False;
-          while True {
+          next if $started;
+          $started = True;
+
+          whenever Supply.interval(1) -> $tick {
             if trigger-exists($root,$project,$key) {
               emit "[{DateTime.now(formatter => { sprintf "%02d:%02d:%02d", .hour, .minute, .second })}] - build in queue";
-              sleep(1);
-            } else {
-                sleep(5);
-                my $dbh = $pool ?? $pool.get-connection() !! get-dbh();
-                my $sth = $dbh.prepare("SELECT state, id FROM builds where project = '{$project}' and job_id = '{$key}'");
-                $sth.execute();
-                my @r = $sth.allrows(:array-of-hash);
-                my $build_id = @r[0]<id>;
-                $sth.finish;
-                $dbh.dispose;
-                if $build_id {
-                  say "ws - build has started, build_id: {$build_id}";
-                  emit "[{DateTime.now(formatter => { sprintf "%02d:%02d:%02d", .hour, .minute, .second })}] - \&nbsp; <a href=\"{sparky-http-root()}/report/{$project}/{$build_id}\">build_id: {$build_id} has started</a>";
-                  $done = True;
-                  last();
-                }
+            } elsif $tick %% 5 {
+              my $dbh = $pool ?? $pool.get-connection() !! get-dbh();
+              my $sth = $dbh.prepare("SELECT state, id FROM builds where project = '{$project}' and job_id = '{$key}'");
+              $sth.execute();
+              my @r = $sth.allrows(:array-of-hash);
+              my $build_id = @r[0]<id>;
+              $sth.finish;
+              $dbh.dispose;
+              if $build_id {
+                say "ws - build has started, build_id: {$build_id}";
+                emit "[{DateTime.now(formatter => { sprintf "%02d:%02d:%02d", .hour, .minute, .second })}] - \&nbsp; <a href=\"{sparky-http-root()}/report/{$project}/{$build_id}\">build_id: {$build_id} has started</a>";
+                done;
               }
-            } # end if
-          } # end while
-          if $done {
-            # emit "[{DateTime.now(formatter => { sprintf "%02d:%02d:%02d", .hour, .minute, .second })}] ---";
-            done 
-          }          
+            }
+          }
+        }
       }
     }
   }
