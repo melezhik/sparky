@@ -136,3 +136,15 @@ sub get-job-dir ($project,$job-id) is export {
   return "{$sparky-project-dir}/.files/{$job-id}";
 
 }
+
+
+sub remove-from-queue ($project_id, $file) is export {
+
+  my $sparky-project-dir = "{%*ENV<HOME>}/.sparky/projects/{$project_id}";
+
+  if  "{$sparky-project-dir}/.triggers/$file".IO ~~ :f {
+    say "remove-from-queue: {$sparky-project-dir}/.triggers/$file";
+    unlink "{$sparky-project-dir}/.triggers/$file";
+  }
+
+}

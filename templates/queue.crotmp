@@ -7,28 +7,35 @@
 <&HTML-AND-JAVASCRIPT(.navbar)>
 
     <nav class="panel is-primary">
-      <p class="panel-heading">Builds queue</p>
+      <p class="panel-heading">Builds queue: <.count> jobs</p>
+      <?{.level eq 'info' && .message}>
+        <span class="control">
+          <pre class="notification has-text-success"><.message></pre>
+        </span>
+      </?>
+      <?{.level eq 'error' && .message}>
+        <span class="control">
+          <pre class="notification has-text-danger"><.message></pre>
+        </span>
+      </?>
       <table class="table is-fullwidth">
         <tr>
           <td>Project</td>
-          <td>Build Dsc</td>
-          <td>Time</td>
+          <td>ID</td>
+          <td>Action</td>
         </tr>
         <@builds: $i>
         <tr>
           <td>
           <$i.project>
           </td>
-          <td>
-          <?$i.description>
-            <$i.description>
-          </?>
-          <!$i.description>
-            NA
-          </!>
+          <td>          
+          <$i.file>
           </td>
           <td>
-          <$i.dt>
+            <form action="/queue/<$i.project>/<$i.file>/close" method="post">
+              <button type="submit">close</button>
+            </form>
           </td>
         </tr>   
         </@>

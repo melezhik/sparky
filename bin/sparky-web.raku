@@ -132,7 +132,8 @@ sub create-cro-app ($pool) {
   post -> 'build', 'project', $project, :$user is cookie, :$token is cookie {
     
     if check-user($user, $token, $project) {
-      my $id = "{('a' .. 'z').pick(20).join('')}.{$*PID}";
+
+      my $id = "{(now * 1000).Int}.{(100_000..999_999).pick}";
 
       my %trigger = %(
         description =>  "triggered by user $user",
@@ -156,7 +157,7 @@ sub create-cro-app ($pool) {
 
     if check-user($user, $token, $project) {
 
-      my $id = "{('a' .. 'z').pick(20).join('')}.{$*PID}";
+      my $id = "{(now * 1000).Int}.{(100_000..999_999).pick}";
 
       request-body  -> (:$tags?, :$description?) {
 
@@ -190,7 +191,7 @@ sub create-cro-app ($pool) {
 
         mkdir "$root/$project/.triggers";
 
-        my $postfix = "{('a' .. 'z').pick(10).join('')}.{$*PID}";
+        my $postfix = "{(100_000..999_999).pick}";
 
         copy "$root/../work/$project/.triggers/$key", "$root/$project/.triggers/{$key}.{$postfix}";
 
@@ -595,11 +596,42 @@ sub create-cro-app ($pool) {
  
   }
 
-  get -> 'queue', :$user is cookie, :$token is cookie {
+  post -> 'queue', $project, $file, "close", :$user is cookie, :$token is cookie {
+
+    my $message; my $level;
+
+    if check-user($user, $token) {
+      remove-from-queue($project, $file);
+      $message = "job: $project/$file removed from queue";
+      $level = "info";
+    } else {
+      $message = "unauthorized";
+      $level = "error";
+    }
+
+    my @jobs = find-triggers($root);
+
     template 'templates/queue.crotmp', {
-      css => css(), 
-      navbar => navbar($user,$token), 
-      builds => find-triggers($root)
+      css => css(),
+      navbar => navbar($user,$token),
+      builds => @jobs,
+      message => $message,
+      level => $level,
+      count => elems(@jobs),
+    }
+  }
+
+  get -> 'queue', :$message?, :$level?, :$user is cookie, :$token is cookie {
+
+    my @jobs = find-triggers($root);
+
+    template 'templates/queue.crotmp', {
+      css => css(),
+      navbar => navbar($user,$token),
+      builds => @jobs,
+      message => $message,
+      level => $level || "info",
+      count => elems(@jobs),
     }
   }
 
@@ -795,6 +827,7 @@ sub create-cro-app ($pool) {
       # get state from file cache if cache exists
       content 'text/plain', "{job-state($root,$project,$key)}"
     } else {
+
       my $dbh = $pool ?? $pool.get-connection() !! get-dbh();
   
       my $sth = $dbh.prepare("SELECT state, description, dt FROM builds where project = '{$project}' and job_id = '{$key}'");
@@ -819,15 +852,17 @@ sub create-cro-app ($pool) {
   
   get -> 'livestatus', $project, $key {
 
+    my $done = False;
     web-socket -> $incoming {
       supply {
         whenever $incoming -> $message {
-          my $done = False;
+          $done = False;
           while True {
             if trigger-exists($root,$project,$key) {
               emit "[{DateTime.now(formatter => { sprintf "%02d:%02d:%02d", .hour, .minute, .second })}] - build in queue";
               sleep(1);
             } else {
+                sleep(5);
                 my $dbh = $pool ?? $pool.get-connection() !! get-dbh();
                 my $sth = $dbh.prepare("SELECT state, id FROM builds where project = '{$project}' and job_id = '{$key}'");
                 $sth.execute();
@@ -841,13 +876,13 @@ sub create-cro-app ($pool) {
                   $done = True;
                   last();
                 }
-            }
-          }
+              }
+            } # end if
+          } # end while
           if $done {
             # emit "[{DateTime.now(formatter => { sprintf "%02d:%02d:%02d", .hour, .minute, .second })}] ---";
             done 
           }          
-        }
       }
     }
   }
@@ -886,7 +921,6 @@ sub create-cro-app ($pool) {
         not-found();
       }
     }
-
   }
 
   get -> 'trigger', $project, $key, :$token? is header {

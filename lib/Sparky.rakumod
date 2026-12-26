@@ -423,21 +423,20 @@ sub find-triggers ($root) is export {
       for dir("{$dir}/.triggers/") -> $file {
         say ">> load trigger from file $file ...";
         my %trigger;
-        if sparky-trigger-format() eq "json"  {
-           say "load trigger in JSON format";
-           %trigger = from-json($file.IO.slurp) 
-        } else {
-           say "load trigger in RAKU format";
-           %trigger = EVALFILE($file);
-        }
+        #if sparky-trigger-format() eq "json"  {
+        #   say "load trigger in JSON format";
+        #   %trigger = from-json($file.IO.slurp) 
+        #} else {
+        #   say "load trigger in RAKU format";
+        #   %trigger = EVALFILE($file);
+        #}
         %trigger<project> = $project;
-        %trigger<file> = $file;
-        %trigger<dt> = $file.IO.modified.DateTime;
-        %trigger<data> = $file.IO.slurp;
+        %trigger<file> = $file.IO.basename;
+        #%trigger<dt> = $file.IO.modified.DateTime;
+        #%trigger<data> = $file.IO.slurp;
         push @triggers, %trigger;
       }
     }
-
   }
 
   return @triggers;
@@ -445,11 +444,12 @@ sub find-triggers ($root) is export {
 
 sub trigger-exists ($root,$project,$job-id) is export {
 
-  if "{$root}/$project/.triggers/{$job-id}".IO ~~ :f {
-    return True
-  } else {
-    return False
-  }
+
+  #my $s = run "ls", "{$root}/$project/.triggers/{$job-id}", :!err;
+
+  return "{$root}/$project/.triggers/{$job-id}".IO ~~ :f;
+
+  #return $s.exitcode == 0;
 
 }
 
